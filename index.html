@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TONY楊老師 AI內容產線系統 | TONY AI Content Pipeline System</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#0B2447', // 深藍色
+                        secondary: '#19376D',
+                        accent: '#FFB84C', // 亮橘金色
+                        light: '#F3F4F6',
+                        dark: '#0f172a'
+                    },
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'system-ui', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- FontAwesome & Marked.js for Markdown Rendering -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* Markdown Output Styles */
+        .markdown-body h1, .markdown-body h2, .markdown-body h3 { color: #0B2447; font-weight: bold; margin-top: 1.5em; margin-bottom: 0.5em; }
+        .markdown-body h2 { border-bottom: 2px solid #FFB84C; display: inline-block; padding-bottom: 4px; }
+        .markdown-body h3 { font-size: 1.25rem; color: #19376D; }
+        .markdown-body p { margin-bottom: 1em; line-height: 1.7; }
+        .markdown-body ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 1em; }
+        .markdown-body ol { list-style-type: decimal; padding-left: 1.5em; margin-bottom: 1em; }
+        .markdown-body li { margin-bottom: 0.5em; }
+        .markdown-body strong { color: #19376D; }
+        .markdown-body pre { background-color: #f1f5f9; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; margin-bottom: 1em; }
+        .markdown-body code { background-color: #f1f5f9; padding: 0.2rem 0.4rem; border-radius: 0.25rem; font-family: monospace; font-size: 0.9em; color: #e11d48; }
+        .markdown-body table { width: 100%; border-collapse: collapse; margin-bottom: 1em; }
+        .markdown-body th, .markdown-body td { border: 1px solid #e2e8f0; padding: 0.5rem; text-align: left; }
+        .markdown-body th { background-color: #f8fafc; font-weight: bold; }
+
+        /* Form Layout */
+        .glass-panel { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); }
+        .task-nav-item.active { background-color: #eff6ff; border-left-width: 4px; border-color: #FFB84C; color: #0B2447; font-weight: bold; }
+
+        /* 專有名詞互動連結樣式 */
+        .term-link {
+            cursor: pointer;
+            color: #4F46E5;
+            border-bottom: 1px dashed #A5B4FC;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            padding: 0 4px;
+            border-radius: 4px;
+            background-color: #f8fafc;
+        }
+        .term-link:hover {
+            background-color: #EEF2FF;
+            color: #312E81;
+            border-bottom: 1px solid #4F46E5;
+        }
+        .icon-arrow { transition: transform 0.3s ease; }
+
+        /* Chatbot 縮放與動畫 */
+        @keyframes popUp {
+            0% { transform: scale(0.95) translateY(10px); opacity: 0; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+        .chat-window {
+            display: none;
+            animation: popUp 0.3s ease-out forwards;
+            resize: both;
+            overflow: hidden;
+            min-width: 320px;
+            min-height: 400px;
+            max-width: 90vw;
+            max-height: 90vh;
+        }
+        .chat-window.active {
+            display: flex;
+        }
+        .typing-indicator span {
+            display: inline-block; width: 6px; height: 6px; background-color: #9ca3af; border-radius: 50%; margin: 0 2px; animation: bounce 1.4s infinite ease-in-out both;
+        }
+        .typing-indicator span:nth-child(1) { animation-delay: -0.32s; }
+        .typing-indicator span:nth-child(2) { animation-delay: -0.16s; }
+        @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 antialiased font-sans min-h-screen flex flex-col relative selection:bg-accent selection:text-primary">
+
+    <!-- 全局載入遮罩 -->
+    <div id="global-loader" class="fixed inset-0 bg-white z-[999] flex flex-col items-center justify-center transition-opacity duration-300">
+        <i class="fa-solid fa-circle-notch fa-spin text-primary text-5xl mb-4"></i>
+        <p class="text-gray-600 font-medium tracking-widest mt-4">系統初始化中...</p>
+        <p class="text-gray-400 text-xs mt-2">若載入時間過長，系統將自動為您解鎖預覽畫面</p>
+    </div>
+
+    <!-- ==================== 1. 驗證閘門 (Auth Gate) ==================== -->
+    <div id="auth-gate" class="hidden flex-1 flex flex-col items-center justify-center px-4 py-12 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] bg-primary bg-blend-multiply">
+        <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden border border-gray-100">
+            <!-- Header -->
+            <div class="bg-primary p-6 text-center relative overflow-hidden">
+                <img src="https://i.postimg.cc/fT2sQW09/1.png" alt="Logo" class="h-16 mx-auto mb-3 relative z-10 filter drop-shadow-md">
+                <h2 class="text-xl font-bold text-white relative z-10 tracking-wide">TONY楊老師 AI內容產線系統</h2>
+                <p class="text-accent text-sm relative z-10 mt-1 tracking-wider">TONY AI Content Pipeline System</p>
+            </div>
+
+            <!-- Tabs -->
+            <div class="flex border-b border-gray-200">
+                <button id="tab-login" onclick="switchAuthTab('login')" class="flex-1 py-4 text-center font-bold text-primary border-b-2 border-primary transition bg-gray-50 hover:bg-white">登入</button>
+                <button id="tab-register" onclick="switchAuthTab('register')" class="flex-1 py-4 text-center font-medium text-gray-500 border-b-2 border-transparent transition hover:text-primary hover:bg-gray-50">註冊</button>
+            </div>
+
+            <div class="p-8">
+                <div id="auth-message" class="hidden mb-6 p-4 rounded-lg text-sm border font-medium leading-relaxed"></div>
+                <div id="spam-warning" class="hidden mb-6 bg-[#635132] text-[#FDE68A] p-4 rounded-lg flex items-start shadow-md border border-[#78633F]">
+                    <i class="fa-solid fa-triangle-exclamation text-yellow-400 mt-1 mr-3 text-lg"></i>
+                    <p class="text-sm font-medium tracking-wide">提醒：註冊確認信可能會在<strong class="text-white">「垃圾郵件匣」</strong>。</p>
+                </div>
+
+                <!-- 登入表單 -->
+                <form id="login-form" onsubmit="handleLogin(event)" class="space-y-5">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">電子信箱</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><i class="fa-solid fa-envelope text-gray-400"></i></div>
+                            <input type="email" id="login-email" required class="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition" placeholder="your@email.com">
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <label class="block text-sm font-medium text-gray-700">密碼</label>
+                            <a href="#" onclick="showForgotPassword()" class="text-sm text-primary hover:text-secondary font-medium">忘記密碼？</a>
+                        </div>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><i class="fa-solid fa-lock text-gray-400"></i></div>
+                            <input type="password" id="login-password" required class="block w-full pl-10 pr-10 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition" placeholder="••••••••">
+                            <button type="button" onclick="togglePassword('login-password')" class="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 focus:outline-none">
+                                <i class="fa-solid fa-eye" id="login-password-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <button type="submit" id="login-btn" class="w-full py-3 bg-primary text-white font-bold rounded-xl hover:bg-secondary transition shadow-lg flex justify-center items-center">
+                        <i class="fa-solid fa-right-to-bracket mr-2"></i> 進入系統
+                    </button>
+                    <!-- 預覽用快捷登入按鈕 -->
+                    <button type="button" onclick="skipAuthForPreview()" class="w-full mt-2 py-2 bg-gray-200 text-gray-600 font-bold rounded-xl hover:bg-gray-300 transition shadow flex justify-center items-center text-sm">
+                        <i class="fa-solid fa-eye mr-2"></i> 【預覽模式】直接進入系統
+                    </button>
+                </form>
+
+                <!-- 註冊表單 -->
+                <form id="register-form" onsubmit="handleRegister(event)" class="hidden space-y-5">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">真實姓名</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><i class="fa-solid fa-user text-gray-400"></i></div>
+                            <input type="text" id="reg-name" required class="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition" placeholder="請輸入姓名">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">電子信箱</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><i class="fa-solid fa-envelope text-gray-400"></i></div>
+                            <input type="email" id="reg-email" required class="block w-full pl-10 pr-3 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition" placeholder="your@email.com">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">設定密碼 (至少6碼)</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><i class="fa-solid fa-lock text-gray-400"></i></div>
+                            <input type="password" id="reg-password" required minlength="6" class="block w-full pl-10 pr-10 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary transition" placeholder="••••••••">
+                        </div>
+                    </div>
+                    <button type="submit" id="reg-btn" class="w-full py-3 bg-accent text-primary font-bold rounded-xl hover:bg-yellow-400 transition shadow-lg flex justify-center items-center">
+                        <i class="fa-solid fa-user-plus mr-2"></i> 註冊並發送驗證信
+                    </button>
+                </form>
+
+                <!-- 忘記密碼 -->
+                <form id="forgot-form" onsubmit="handleForgotPassword(event)" class="hidden space-y-5">
+                    <p class="text-sm text-gray-600 mb-4">請輸入註冊信箱，我們將發送重設密碼連結。</p>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">電子信箱</label>
+                        <input type="email" id="forgot-email" required class="block w-full px-3 py-3 border border-gray-300 rounded-xl" placeholder="your@email.com">
+                    </div>
+                    <div class="flex space-x-3">
+                        <button type="button" onclick="switchAuthTab('login')" class="flex-1 py-3 bg-gray-100 text-gray-700 font-bold rounded-xl">返回</button>
+                        <button type="submit" id="forgot-btn" class="flex-1 py-3 bg-primary text-white font-bold rounded-xl">發送連結</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 2. 主程式區塊 ==================== -->
+    <div id="main-app" class="hidden flex-col w-full min-h-screen pb-24 lg:pb-0">
+        
+        <!-- 導覽列 -->
+        <nav class="bg-primary fixed w-full z-50 shadow-lg top-0 text-white">
+            <div class="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between h-16 items-center">
+                    <div class="flex items-center space-x-3">
+                        <i class="fa-solid fa-layer-group text-accent text-xl"></i>
+                        <span class="font-bold text-lg tracking-wider hidden sm:block">TONY楊老師 AI內容產線系統</span>
+                        <span class="font-bold text-lg tracking-wider sm:hidden">TONY AI 系統</span>
+                    </div>
+                    
+                    <div class="flex items-center space-x-3">
+                        <button id="admin-nav-btn" onclick="toggleAdminDashboard()" class="hidden px-3 py-1.5 bg-red-500 text-white text-xs font-bold rounded hover:bg-red-600 transition shadow">
+                            <i class="fa-solid fa-user-shield mr-1"></i> 後台
+                        </button>
+                        
+                        <!-- API Key -->
+                        <div class="relative w-40 sm:w-56">
+                            <input type="password" id="apiKeyInput" 
+                                class="block w-full pl-8 pr-3 py-1.5 border border-gray-600 rounded bg-secondary text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-accent text-xs" 
+                                placeholder="輸入 Gemini API Key">
+                            <i class="fa-solid fa-key absolute left-2.5 top-2 text-gray-400 text-xs"></i>
+                        </div>
+                        <button id="verify-api-btn" onclick="saveApiKey()" class="px-3 py-1.5 bg-accent text-primary text-xs font-bold rounded hover:bg-yellow-400 transition shadow">
+                            套用
+                        </button>
+                        <button onclick="window.systemLogout()" class="px-2 py-1.5 text-gray-300 hover:text-white transition" title="登出">
+                            <i class="fa-solid fa-right-from-bracket"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="apiAlertBox" class="hidden bg-red-500 text-white text-xs text-center py-1">
+                <i class="fa-solid fa-triangle-exclamation mr-1"></i> 請先輸入 API Key 才能執行 AI 生成。<a href="https://aistudio.google.com/app/apikey" target="_blank" class="underline font-bold ml-2">取得金鑰</a>
+            </div>
+            <div id="apiSuccessBox" class="hidden bg-green-500 text-white text-xs text-center py-1">
+                <i class="fa-solid fa-check mr-1"></i> API Key 已套用
+            </div>
+        </nav>
+
+        <!-- 系統主體 Workspace -->
+        <main id="workspace" class="flex-1 flex flex-col pt-16 bg-gray-100 max-w-[1400px] w-full mx-auto relative">
+            
+            <!-- Hero Title -->
+            <div class="px-6 py-6 bg-white border-b border-gray-200">
+                <div class="flex flex-col md:flex-row justify-between items-center">
+                    <div>
+                        <h1 class="text-2xl md:text-3xl font-extrabold text-primary">TONY楊老師 AI內容產線系統</h1>
+                        <h2 class="text-sm md:text-base text-gray-400 font-bold tracking-widest uppercase mt-1">TONY AI Content Pipeline System</h2>
+                        <p class="text-gray-500 mt-3">從入門到實戰的專屬工作流 —— <span class="text-accent font-bold">這五個模組，是一套可以直接用的AI行銷系統</span></p>
+                    </div>
+                    <!-- ✨ 點擊跳出顧問簡介 -->
+                    <div class="mt-4 md:mt-0 flex items-center space-x-3 bg-blue-50 p-3 rounded-lg border border-blue-200 cursor-pointer hover:bg-blue-100 hover:shadow-md transition" onclick="window.openTonyProfile()">
+                        <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="TONY老師" class="w-12 h-12 rounded-full border-2 border-accent object-cover">
+                        <div class="text-sm">
+                            <p class="font-bold text-primary">系統架構指導：TONY 老師</p>
+                            <p class="text-indigo-500 font-bold text-xs flex items-center mt-0.5"><i class="fa-solid fa-magnifying-glass mr-1"></i>點擊查看顧問簡介</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dashboard Layout (Sidebar + Main Form + Output) -->
+            <div class="flex-1 flex flex-col lg:flex-row gap-6 p-6 h-full">
+                
+                <!-- Left Sidebar: Tasks & Library -->
+                <div class="w-full lg:w-1/4 flex flex-col gap-6">
+                    <!-- Task Navigation -->
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                        <div class="bg-gray-50 px-4 py-3 border-b border-gray-200">
+                            <h3 class="font-bold text-gray-700"><i class="fa-solid fa-list-check mr-2 text-primary"></i>五大實戰模組</h3>
+                        </div>
+                        <div class="flex flex-col" id="task-nav-container">
+                            <!-- JS will populate nav items -->
+                        </div>
+                    </div>
+
+                    <!-- GEM Library -->
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-1">
+                        <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 flex justify-between items-center">
+                            <h3 class="font-bold text-gray-700"><i class="fa-solid fa-bolt mr-2 text-accent"></i>GEM 模組庫</h3>
+                        </div>
+                        <div class="p-4 space-y-3 overflow-y-auto max-h-[300px]" id="gem-library">
+                            <!-- JS will populate -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Middle/Right: Dynamic Form & Execution -->
+                <div class="w-full lg:w-3/4 flex flex-col gap-6">
+                    
+                    <!-- Dynamic Input Form -->
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden relative">
+                        <div class="bg-primary text-white px-6 py-4 flex justify-between items-center flex-wrap gap-2">
+                            <div>
+                                <span id="current-task-id" class="text-xs font-mono bg-white/20 px-2 py-1 rounded text-blue-100 mb-1 inline-block">Module ID</span>
+                                <h2 id="current-task-title" class="text-xl font-bold">載入任務中...</h2>
+                            </div>
+                            <div class="flex space-x-2 items-center">
+                                <!-- 呼叫 AI 助理說明單元 -->
+                                <button onclick="askAssistantAboutCurrentModule()" class="bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center transition shadow-md border border-indigo-400">
+                                    <i class="fa-solid fa-robot mr-1"></i> 請 AI 助理說明此單元
+                                </button>
+                                <span class="hidden md:inline-block bg-accent text-primary text-xs font-bold px-3 py-1.5 rounded-full"><i class="fa-solid fa-crosshairs mr-1"></i> TONY 標準框架</span>
+                            </div>
+                        </div>
+                        <div class="p-6">
+                            <p id="current-task-desc" class="text-gray-600 mb-6 bg-gray-50 p-3 rounded-lg border-l-4 border-primary text-sm"></p>
+                            
+                            <form id="dynamic-task-form" class="space-y-4">
+                                <!-- Inputs generated by JS -->
+                            </form>
+                            
+                            <div class="mt-8 border-t border-gray-100 pt-6 flex justify-between items-center">
+                                <div class="text-xs text-gray-400 flex items-center">
+                                    <i class="fa-solid fa-shield-halved mr-1"></i> TONY 檢核邏輯自動套用中
+                                </div>
+                                <button onclick="executeTask()" type="button" class="px-8 py-3 bg-primary text-white font-bold rounded-xl hover:bg-secondary transition shadow-md flex items-center group">
+                                    <i class="fa-solid fa-microchip mr-2 group-hover:text-accent transition"></i> 生成模組規格
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- API Output Console -->
+                    <div id="output-section" class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col min-h-[400px]">
+                        <div class="bg-gray-800 text-white px-4 py-3 flex justify-between items-center">
+                            <div class="flex items-center space-x-2">
+                                <i class="fa-solid fa-terminal text-accent"></i>
+                                <span class="font-bold text-sm tracking-wide">AI 系統控制台 (Gemini 2.5 Flash)</span>
+                            </div>
+                            <div class="flex space-x-2">
+                                <button onclick="copyGeneratedPrompt()" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded transition flex items-center" title="複製傳送給 AI 的完整指令">
+                                    <i class="fa-solid fa-copy mr-1"></i> 複製底層 Prompt
+                                </button>
+                                <button onclick="exportToWord('markdown-result', 'TONY_系統產出')" class="text-xs bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded transition flex items-center">
+                                    <i class="fa-solid fa-file-word mr-1"></i> 匯出 Word
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Internal Prompt viewer -->
+                        <div id="debug-prompt-area" class="hidden bg-gray-900 text-green-400 p-4 font-mono text-xs overflow-y-auto max-h-32 border-b border-gray-700 whitespace-pre-wrap"></div>
+
+                        <div id="output-content" class="p-6 flex-1 bg-gray-50 overflow-y-auto markdown-body relative">
+                            <div class="absolute inset-0 flex flex-col items-center justify-center text-gray-400 opacity-50 pointer-events-none" id="empty-state">
+                                <i class="fa-solid fa-robot text-6xl mb-4"></i>
+                                <p>等待任務執行...</p>
+                            </div>
+                            <div id="loading-state" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-white/80 z-10">
+                                <i class="fa-solid fa-circle-notch fa-spin text-primary text-4xl mb-3"></i>
+                                <p class="text-primary font-bold animate-pulse">系統演算中，請稍候...</p>
+                            </div>
+                            <div id="markdown-result" class="relative z-0"></div>
+                        </div>
+                    </div>
+                    
+                </div>
+            </div>
+
+            <!-- 課程大綱區塊 -->
+            <section id="course-modules" class="py-12 bg-gray-50 border-t border-gray-200 mt-8 rounded-xl mx-6 mb-6 shadow-sm">
+                <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div class="text-center mb-10">
+                        <h2 class="text-3xl font-bold text-gray-900 mb-4"><i class="fa-solid fa-graduation-cap text-primary mr-2"></i>系統化課程總覽</h2>
+                        <p class="text-gray-600 max-w-2xl mx-auto">告別空泛的 AI 理論，直接在系統化平台中，學習從商業邏輯出發，最終產出一套可複製、可執行的 AI 內容系統。</p>
+                    </div>
+                    <div id="course-container" class="space-y-4"></div>
+                </div>
+            </section>
+        </main>
+
+        <!-- 底部版權宣告 -->
+        <footer class="bg-gray-900 text-gray-400 py-8 text-center border-t border-gray-800">
+            <div class="max-w-7xl mx-auto px-4">
+                <p class="mb-2">© 2026 TONY STUDIO. 本教材由 TONY STUDIO 楊文澤顧問設計. All Rights Reserved.</p>
+                <p class="text-xs text-gray-600">系統由前端 AI 整合技術驅動 | 全端 SaaS 安全驗證防護</p>
+            </div>
+        </footer>
+
+        <!-- ==================== ✨ TONY老師簡介 (彈窗模式) ==================== -->
+        <div id="tony-profile-modal" class="hidden fixed inset-0 z-[2500] flex items-center justify-center bg-black/60 backdrop-blur-sm transition-opacity p-4">
+            <div class="bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col transform transition-all scale-95 opacity-0 overflow-hidden" id="tony-profile-content">
+                <!-- Close Button Header -->
+                <div class="flex justify-between items-center px-6 py-4 border-b border-gray-100 bg-gray-50 shrink-0">
+                    <h3 class="text-xl font-bold text-primary flex items-center">
+                        <i class="fa-solid fa-address-card mr-2 text-accent"></i> 系統架構指導顧問
+                    </h3>
+                    <button onclick="window.closeTonyProfile()" class="text-gray-400 hover:text-gray-600 focus:outline-none">
+                        <i class="fa-solid fa-xmark text-2xl"></i>
+                    </button>
+                </div>
+                <!-- Scrollable Body -->
+                <div class="overflow-y-auto flex-1 p-0">
+                    <div class="flex flex-col md:flex-row min-h-full">
+                        <div class="md:w-2/5 bg-primary p-8 flex flex-col items-center justify-center text-center text-white relative overflow-hidden">
+                            <div class="absolute inset-0 opacity-20 bg-[url('https://www.transparenttextures.com/patterns/diagonal-stripes.png')]"></div>
+                            <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="TONY 楊文澤 老師" class="relative z-10 w-48 h-48 object-cover rounded-full border-4 border-accent shadow-2xl mb-6">
+                            <h3 class="relative z-10 text-3xl font-bold mb-2">TONY 楊文澤 老師</h3>
+                            <div class="relative z-10 h-1 w-16 bg-accent mb-4 mx-auto"></div>
+                            <p class="relative z-10 text-lg text-gray-200 font-medium tracking-wide">資深數位行銷科技顧問<br>生成式 AI 創作者<br>創業導師</p>
+                        </div>
+                        <div class="md:w-3/5 p-8 lg:p-10 bg-white">
+                            <h4 class="text-2xl font-bold text-gray-900 mb-6 flex items-center"><i class="fa-solid fa-id-card text-primary mr-3"></i> 專業背景與經歷</h4>
+                            <div class="space-y-6">
+                                <div>
+                                    <h5 class="text-sm font-bold text-accent uppercase tracking-wider mb-2">現職 Current</h5>
+                                    <ul class="list-disc list-inside text-gray-700 space-y-1"><li>龍華科大 數位行銷講師</li><li>智策慧 品牌行銷科技顧問</li></ul>
+                                </div>
+                                <div>
+                                    <h5 class="text-sm font-bold text-accent uppercase tracking-wider mb-2">經歷 Experience</h5>
+                                    <ul class="list-disc list-inside text-gray-700 space-y-1"><li>脈動心聯股份有限公司 創辦人暨執行長</li><li>宏碁集團建碁 AOPEN 整合營銷處處長 / 全球品牌行銷總監 / 企業發言人 (14年)</li><li>台灣數位看板多媒體聯盟 (DSMA) 副會長</li></ul>
+                                </div>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div>
+                                        <h5 class="text-sm font-bold text-accent uppercase tracking-wider mb-2">學歷 Education</h5>
+                                        <ul class="list-disc list-inside text-gray-700 space-y-1"><li>台大 EMBA 商學組</li><li>美國 Arizona State University 互動多媒體設計</li><li>北科大 工業設計</li></ul>
+                                    </div>
+                                    <div>
+                                        <h5 class="text-sm font-bold text-accent uppercase tracking-wider mb-2">專家授課經歷</h5>
+                                        <ul class="list-disc list-inside text-gray-700 text-sm space-y-1"><li>CPC 生產力中心 經營管理顧問師班 講師</li><li>台大 / 長榮 EMBA / 北科大 / 政大 / 世新 業師</li><li>2021 MarTech 行銷科技行銷長認證班 講師</li><li>2021/2024/2025 T大使與產業尖兵 講師</li><li>2025 新光人壽 AI 工具應用 企業內訓講師</li></ul>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== ✨ TONY老師 AI 助理 Chatbot 介面 ==================== -->
+        <div id="chatbot-container" class="fixed bottom-6 right-6 z-[150] flex flex-col items-end">
+            <!-- Chat Window (Resizable) -->
+            <div id="chat-window" class="chat-window flex-col bg-white rounded-2xl shadow-2xl mb-4 border border-gray-300" style="width: 380px; height: 500px;">
+                <!-- Header -->
+                <div class="bg-primary text-white px-4 py-3 flex items-center justify-between border-b border-gray-800 shrink-0 cursor-move rounded-t-2xl" id="chat-header">
+                    <div class="flex items-center space-x-3">
+                        <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="TONY老師" class="w-9 h-9 rounded-full border-2 border-accent object-cover cursor-pointer" onclick="window.openTonyProfile()" title="查看 TONY 老師簡介">
+                        <div>
+                            <h4 class="font-bold text-sm tracking-wide">TONY 老師 <span class="bg-indigo-500 px-1.5 py-0.5 rounded text-[10px] ml-1">AI 助理</span></h4>
+                            <p class="text-[10px] text-gray-300 leading-tight">可拖曳右下角自由縮放視窗</p>
+                        </div>
+                    </div>
+                    <div class="flex space-x-2">
+                        <button onclick="clearChatHistory()" class="text-gray-300 hover:text-white transition focus:outline-none" title="清除對話"><i class="fa-solid fa-trash-can text-sm"></i></button>
+                        <button onclick="toggleChat()" class="text-gray-300 hover:text-white transition focus:outline-none"><i class="fa-solid fa-xmark text-lg"></i></button>
+                    </div>
+                </div>
+                
+                <!-- Messages -->
+                <div id="chat-messages" class="flex-1 p-4 overflow-y-auto bg-gray-50 flex flex-col space-y-4">
+                    <div class="flex items-start space-x-2">
+                        <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="TONY老師" class="w-8 h-8 rounded-full border border-gray-300 object-cover mt-1 shrink-0 cursor-pointer" onclick="window.openTonyProfile()">
+                        <div class="bg-white text-gray-800 text-sm p-3 rounded-2xl rounded-tl-none border border-gray-200 shadow-sm max-w-[85%] leading-relaxed">
+                            您好！我是 TONY 老師的 AI 助理。在上課或實作過程中，隨時可以呼叫我：<br>
+                            👉 點擊單元上方的「請 AI 助理說明此單元」<br>
+                            👉 直接在此發問任何關於數位行銷或 AI 的問題！<br><br>
+                            <span class="text-xs text-red-500 font-bold"><i class="fa-solid fa-triangle-exclamation"></i> 提醒：請確保您已在網頁頂端套用免費 API Key。</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Input Area -->
+                <div class="p-3 bg-white border-t border-gray-200 flex items-end space-x-2 shrink-0 rounded-b-2xl">
+                    <textarea id="chat-input" rows="1" class="flex-1 resize-none border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary max-h-24 overflow-y-auto" placeholder="輸入您的問題..." onkeydown="handleChatEnter(event)"></textarea>
+                    <button onclick="sendChatMessage()" class="bg-primary text-white p-2 w-10 h-10 rounded-full hover:bg-secondary transition shadow-sm focus:outline-none flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-paper-plane text-sm"></i>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Floating Button -->
+            <button onclick="toggleChat()" id="chat-toggle-btn" class="bg-gradient-to-r from-primary to-secondary text-white w-14 h-14 rounded-full shadow-2xl hover:shadow-lg transform hover:-translate-y-1 transition-all duration-300 flex items-center justify-center border-2 border-accent relative">
+                <span class="absolute top-0 right-0 w-3 h-3 bg-red-500 rounded-full border-2 border-white animate-ping"></span>
+                <span class="absolute top-0 right-0 w-3 h-3 bg-red-500 rounded-full border-2 border-white"></span>
+                <i class="fa-solid fa-comment-dots text-2xl"></i>
+            </button>
+        </div>
+
+        <!-- 專有名詞快飛彈窗 (Term Modal) -->
+        <div id="term-modal" class="hidden fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 backdrop-blur-sm transition-opacity">
+            <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-lg w-full mx-4 transform transition-all scale-95 opacity-0 flex flex-col max-h-[80vh]" id="term-modal-content">
+                <div class="flex justify-between items-center border-b border-gray-100 pb-3 mb-4 shrink-0">
+                    <h3 class="text-xl font-bold text-indigo-800 flex items-center">
+                        <i class="fa-solid fa-book-open mr-2"></i> TONY 百科解析
+                    </h3>
+                    <button onclick="closeTermModal()" class="text-gray-400 hover:text-gray-600 focus:outline-none">
+                        <i class="fa-solid fa-xmark text-xl"></i>
+                    </button>
+                </div>
+                
+                <div id="term-modal-body" class="overflow-y-auto pr-2 markdown-body text-sm flex-1">
+                    <!-- Term explanation content -->
+                </div>
+                
+                <div class="mt-4 pt-3 border-t border-gray-100 text-center shrink-0">
+                    <button onclick="closeTermModal()" class="px-6 py-2 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-xl transition">關閉</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 管理者後台 (升級版) -->
+        <div id="admin-dashboard" class="hidden flex-1 w-full bg-gray-100 pt-20 pb-16 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                <div>
+                    <h2 class="text-3xl font-bold text-gray-900"><i class="fa-solid fa-users-gear text-primary mr-2"></i> 會員權限管理中心</h2>
+                    <p class="text-gray-500 text-sm mt-1">掌控系統存取權限與營運數據</p>
+                </div>
+                <div class="space-x-2 flex">
+                    <button onclick="toggleAdminDashboard()" class="px-4 py-2 bg-gray-500 text-white font-bold rounded-lg hover:bg-gray-600 shadow flex items-center transition text-sm">
+                        <i class="fa-solid fa-arrow-left mr-2"></i> 返回系統
+                    </button>
+                </div>
+            </div>
+
+            <!-- 篩選器與工具列 -->
+            <div class="flex flex-wrap gap-4 mb-6 items-end bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1">開始日期</label>
+                    <input type="date" id="admin-start-date" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:ring-1 focus:ring-primary outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1">結束日期</label>
+                    <input type="date" id="admin-end-date" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:ring-1 focus:ring-primary outline-none">
+                </div>
+                <button onclick="window.loadAdminData()" class="px-4 py-1.5 bg-primary text-white font-bold rounded-lg hover:bg-secondary transition text-sm shadow">
+                    <i class="fa-solid fa-filter mr-1"></i> 篩選區間
+                </button>
+                <button onclick="window.resetAdminFilter()" class="px-4 py-1.5 bg-gray-200 text-gray-700 font-bold rounded-lg hover:bg-gray-300 transition text-sm shadow">
+                    重置
+                </button>
+                
+                <div class="flex-1"></div>
+                
+                <button onclick="window.generateAIReport()" id="btn-ai-report" class="px-4 py-1.5 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 shadow flex items-center transition text-sm">
+                    <i class="fa-solid fa-sparkles mr-1"></i> AI 營運洞察分析
+                </button>
+                <button onclick="window.exportCSV()" class="px-4 py-1.5 bg-green-600 text-white font-bold rounded-lg hover:bg-green-700 shadow flex items-center transition text-sm">
+                    <i class="fa-solid fa-file-csv mr-1"></i> 匯出清單
+                </button>
+            </div>
+
+            <!-- AI 分析報告展示區 -->
+            <div id="ai-report-container" class="hidden mb-6 bg-gradient-to-r from-indigo-50 to-blue-50 rounded-xl shadow-sm border border-indigo-100 overflow-hidden">
+                <div class="bg-indigo-600 text-white px-4 py-2 flex justify-between items-center">
+                    <h3 class="font-bold text-sm"><i class="fa-solid fa-chart-pie mr-2"></i> TONY 顧問 AI 營運洞察報告</h3>
+                    <button onclick="document.getElementById('ai-report-container').classList.add('hidden')" class="text-indigo-200 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div id="ai-report-content" class="p-6 markdown-body text-sm max-h-96 overflow-y-auto">
+                    <!-- Markdown content -->
+                </div>
+            </div>
+            
+            <div class="bg-white rounded-xl shadow border border-gray-200 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full whitespace-nowrap">
+                        <thead class="bg-gray-50 border-b border-gray-200">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">姓名</th>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">電子信箱</th>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">系統權限</th>
+                                <th class="px-6 py-3 text-center text-xs font-bold text-gray-500 uppercase tracking-wider">登入次數</th>
+                                <th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">註冊時間</th>
+                                <th class="px-6 py-3 text-center text-xs font-bold text-gray-500 uppercase tracking-wider">操作 (Action)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-user-table" class="divide-y divide-gray-200 bg-white"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 自訂一般提示彈窗 -->
+        <div id="custom-modal" class="hidden fixed inset-0 z-[3000] flex items-center justify-center bg-black/50 backdrop-blur-sm transition-opacity">
+            <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-full mx-4 transform transition-all scale-95 opacity-0" id="custom-modal-content-base">
+                <div class="text-center">
+                    <i id="custom-modal-icon" class="fa-solid fa-circle-question text-indigo-500 text-5xl mb-4"></i>
+                    <h3 id="custom-modal-title" class="text-xl font-bold text-gray-900 mb-2">系統提示</h3>
+                    <div id="custom-modal-text" class="text-gray-600 mb-6 text-sm"></div>
+                    <div class="flex justify-center space-x-3">
+                        <button id="custom-modal-cancel" class="hidden px-5 py-2 bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200 transition">取消</button>
+                        <button id="custom-modal-confirm" class="px-5 py-2 bg-primary text-white font-bold rounded-xl hover:bg-secondary transition shadow-md">確定</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 邏輯腳本 ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, increment } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDlEjgEPXCiVzTaZ7Y8O64aa1rMFAE8KTg",
+            authDomain: "g4-2026-ydttalent-tony-s1.firebaseapp.com",
+            projectId: "g4-2026-ydttalent-tony-s1",
+            storageBucket: "g4-2026-ydttalent-tony-s1.firebasestorage.app",
+            messagingSenderId: "69823563180",
+            appId: "1:69823563180:web:743970d0e37764327c2609"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const SUPER_ADMIN_EMAIL = "mindnodeai@gmail.com";
+
+        // 安全機制：若 Firebase 載入被瀏覽器沙盒阻擋，3 秒後強制解除遮罩顯示畫面
+        setTimeout(() => {
+            const loader = document.getElementById('global-loader');
+            if (loader && !loader.classList.contains('hidden')) {
+                loader.classList.add('hidden');
+                document.getElementById('auth-gate').classList.remove('hidden');
+                document.getElementById('auth-message').innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-2"></i> 系統提示：目前在預覽環境中，若無法登入請點擊下方「預覽模式」按鈕直接進入系統。';
+                document.getElementById('auth-message').className = 'mb-6 p-4 rounded-lg text-sm border font-medium bg-yellow-50 text-yellow-700 border-yellow-200 block';
+            }
+        }, 3500);
+
+        // 預覽模式跳過驗證
+        window.skipAuthForPreview = () => {
+            document.getElementById('auth-gate').classList.add('hidden');
+            document.getElementById('main-app').classList.remove('hidden');
+            document.getElementById('main-app').classList.add('flex');
+            initWorkspace();
+        };
+
+        // === UI 狀態管理 ===
+        window.customModal = (message, type = 'alert') => {
+            return new Promise((resolve) => {
+                const modal = document.getElementById('custom-modal');
+                const content = document.getElementById('custom-modal-content-base');
+                document.getElementById('custom-modal-text').innerHTML = message;
+                
+                const btnCancel = document.getElementById('custom-modal-cancel');
+                const btnConfirm = document.getElementById('custom-modal-confirm');
+
+                if (type === 'confirm') {
+                    btnCancel.classList.remove('hidden');
+                } else {
+                    btnCancel.classList.add('hidden');
+                }
+
+                modal.classList.remove('hidden');
+                setTimeout(() => { content.classList.remove('scale-95', 'opacity-0'); }, 10);
+
+                const close = (res) => {
+                    content.classList.add('scale-95', 'opacity-0');
+                    setTimeout(() => { modal.classList.add('hidden'); resolve(res); }, 200);
+                };
+
+                btnCancel.onclick = () => close(false);
+                btnConfirm.onclick = () => close(true);
+            });
+        };
+
+        window.togglePassword = (id) => {
+            const input = document.getElementById(id);
+            input.type = input.type === 'password' ? 'text' : 'password';
+            document.getElementById(id + '-eye').classList.toggle('fa-eye-slash');
+        };
+
+        window.switchAuthTab = (tab) => {
+            document.getElementById('login-form').classList.toggle('hidden', tab !== 'login');
+            document.getElementById('register-form').classList.toggle('hidden', tab !== 'register');
+            document.getElementById('forgot-form').classList.add('hidden');
+            document.getElementById('auth-message').classList.add('hidden');
+            document.getElementById('spam-warning').classList.toggle('hidden', tab !== 'register');
+            
+            const btnClassA = "flex-1 py-4 text-center font-bold text-primary border-b-2 border-primary transition bg-gray-50 hover:bg-white";
+            const btnClassB = "flex-1 py-4 text-center font-medium text-gray-500 border-b-2 border-transparent transition hover:text-primary hover:bg-gray-50";
+            
+            document.getElementById('tab-login').className = tab === 'login' ? btnClassA : btnClassB;
+            document.getElementById('tab-register').className = tab === 'register' ? btnClassA : btnClassB;
+        };
+
+        window.showForgotPassword = () => {
+            document.getElementById('login-form').classList.add('hidden');
+            document.getElementById('forgot-form').classList.remove('hidden');
+        };
+
+        // === 顯示 API Key 引導函數 ===
+        window.showApiKeyGuide = () => {
+            window.customModal('【系統提示】<br>您尚未綁定 Gemini API Key。<br><br>👉 請先前往 <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-indigo-600 underline font-bold">Google AI Studio 免費申請金鑰</a>。<br>👉 取得後，貼到系統右上角點擊「套用」即可解鎖強大功能！', 'alert');
+        };
+
+        // === 系統核心資料設定 (5大模組 + GEM庫) ===
+        const pipelineTasks = [
+            {
+                id: "module_01",
+                module_id: "ai_task_judgement_v1",
+                title: "模組 01｜AI任務判斷模組",
+                desc: "目標：建立 AI 使用邊界，避免錯用 AI。 (AI可用/不可用判斷清單)",
+                inputs: [
+                    { id: "industry", label: "所屬產業", type: "text", placeholder: "例如：保健食品" },
+                    { id: "job_function", label: "執行職務", type: "text", placeholder: "例如：社群企劃" },
+                    { id: "task_description", label: "任務描述", type: "textarea", placeholder: "例如：每週規劃三篇臉書互動貼文" },
+                    { id: "expected_result", label: "預期產出", type: "text", placeholder: "例如：貼文主題與文案草稿" }
+                ],
+                validation: "TONY檢核：是否把「決策」交給AI、是否忽略風險、是否過度依賴AI",
+                buildPrompt: (data) => `你是一位AI應用顧問。請分析以下任務：\n- 產業：${data.industry}\n- 職務：${data.job_function}\n- 任務描述：${data.task_description}\n- 預期產出：${data.expected_result}\n\n請嚴格依照以下標準 Markdown 表格格式輸出分析（表格前後請保持空行）：\n\n| 任務細項 | 可以完全交給AI | 只能AI輔助 | 不能交給AI | 原因（風險與責任） |\n|---|---|---|---|---|\n| (請填寫) | (請填寫) | (請填寫) | (請填寫) | (請填寫) |\n\n最後，請在表格後加入一個「錯誤使用示例」。`
+            },
+            {
+                id: "module_02",
+                module_id: "brand_ai_profile_v1",
+                title: "模組 02｜品牌內容設定模組",
+                desc: "目標：讓 AI 生成內容具備品牌一致性。 (品牌 AI 內容設定卡)",
+                inputs: [
+                    { id: "brand_name", label: "品牌名稱", type: "text", placeholder: "例如：關健特攻隊" },
+                    { id: "product", label: "核心產品/服務", type: "text", placeholder: "例如：銀髮族關節保養粉" },
+                    { id: "target_audience", label: "目標受眾 (TA)", type: "text", placeholder: "例如：55歲以上熱愛登山的長輩" },
+                    { id: "brand_personality", label: "品牌個性 Persona", type: "text", placeholder: "例如：專業、溫暖、像醫生朋友" },
+                    { id: "tone", label: "溝通語氣", type: "text", placeholder: "例如：鼓勵性、通俗易懂、不用專業艱澀詞彙" }
+                ],
+                validation: "TONY檢核：是否太空泛、是否可操作、是否能重複使用",
+                buildPrompt: (data) => `你是品牌策略顧問。請根據以下資訊建立「品牌AI內容設定卡」：\n- 品牌：${data.brand_name}\n- 產品：${data.product}\n- TA：${data.target_audience}\n- 個性：${data.brand_personality}\n- 語氣：${data.tone}\n\n請結構化輸出：\n1. 品牌角色設定 (Persona)\n2. 語氣準則 (Tone)\n3. 建議禁語 (Forbidden words - 預估該產業不該用的詞)\n4. 內容邊界 (Boundary - 絕不討論的議題)\n\n請同時提供：\n- 【正確示範】一段符合設定的短文案\n- 【錯誤示範】一段違反設定的短文案`
+            },
+            {
+                id: "module_03",
+                module_id: "content_pipeline_v1",
+                title: "模組 03｜內容產線設計模組",
+                desc: "目標：建立可複製的內容產線流程。 (內容產線流程圖)",
+                inputs: [
+                    { id: "topic", label: "行銷主題", type: "text", placeholder: "例如：秋季登山關節保養季" },
+                    { id: "platforms", label: "發布平台 (逗號分隔)", type: "text", placeholder: "例如：FB, LINE官方帳號, 部落格" },
+                    { id: "content_type", label: "主要內容類型", type: "text", placeholder: "例如：知識圖文、短影音腳本" },
+                    { id: "goal", label: "最終轉換目標", type: "text", placeholder: "例如：引導領取免費試用包" }
+                ],
+                validation: "TONY檢核：是否有假效率、是否有人工檢核、是否符合平台特性",
+                buildPrompt: (data) => `你是內容策略顧問。請設計針對主題「${data.topic}」的內容產線流程。\n- 平台：${data.platforms}\n- 類型：${data.content_type}\n- 目標：${data.goal}\n\n請嚴格使用標準 Markdown 表格呈現 5 個階段的標準作業流程(SOP)（表格前後請保持空行）：\n\n| 執行階段 | 🤖 AI使用點 (用AI做什麼) | 👁️ 人工檢核點 (人要檢查什麼) | 📱 多平台差異化建議 |\n|---|---|---|---|\n| 1. 主題生成 | | | |\n| 2. 內容拆解 | | | |\n| 3. AI生成 | | | |\n| 4. 編修 | | | |\n| 5. 發布 | | | |`
+            },
+            {
+                id: "module_04",
+                module_id: "ai_risk_control_v1",
+                title: "模組 04｜AI風險控管模組",
+                desc: "目標：避免 AI 內容造成品牌與法律風險。 (AI內容風險檢查清單)",
+                inputs: [
+                    { id: "content", label: "擬定AI產出內容 (貼上草稿)", type: "textarea", placeholder: "請貼上 AI 寫好準備發布的文案..." },
+                    { id: "platform", label: "預計發布平台", type: "text", placeholder: "例如：Facebook 廣告" },
+                    { id: "industry", label: "所屬產業法規", type: "text", placeholder: "例如：台灣食品安全衛生管理法" }
+                ],
+                validation: "TONY檢核：是否低估風險、是否過度信任AI、是否缺少人工審核",
+                buildPrompt: (data) => `你是內容風險與法務顧問。請嚴格審查以下準備發布在「${data.platform}」的「${data.industry}」文案：\n\n【審查內容】：\n${data.content}\n\n請檢查：1. 錯誤資訊 (AI幻覺)、2. 誤導消費者承諾、3. 法律風險 (是否觸法)、4. 品牌公關風險。\n\n請嚴格使用標準 Markdown 表格格式輸出（表格前後請保持空行）：\n\n| 風險類型 | 風險等級(高/中/低) | 具體問題點 | 修正建議 |\n|---|---|---|---|\n| (請填寫) | (請填寫) | (請填寫) | (請填寫) |\n\n最後給出結論：【是否可發布：是/否/需修改】。`
+            },
+            {
+                id: "module_05",
+                module_id: "content_system_final_v1",
+                title: "模組 05｜內容產線整合模組",
+                desc: "目標：整合前四模組，形成完整可運作的系統。 (AI內容產線系統作品集)",
+                inputs: [
+                    { id: "brand_profile", label: "模組 2 產出摘要 (品牌設定)", type: "textarea", placeholder: "請貼上模組2決定的 Persona 與 Tone..." },
+                    { id: "content_pipeline", label: "模組 3 產出摘要 (產線流程)", type: "textarea", placeholder: "請貼上模組3的關鍵流程步驟..." }
+                ],
+                validation: "TONY檢核：是否完整整合、是否可實際執行、是否具有商業價值",
+                buildPrompt: (data) => `你是高階AI系統架構顧問。我們即將完成 TONY AI Content Pipeline System™ 的最後一哩路。\n\n根據以下設定：\n【品牌設定】：\n${data.brand_profile}\n\n【產線流程】：\n${data.content_pipeline}\n\n請為團隊產出一份「系統整合操作手冊」，包含：\n1. 系統運作總覽 (Overview)\n2. 標準作業工作流 (Workflow - 結合品牌與產線)\n3. 核心 Prompt 模板 (提供一個團隊可直接複製替換變數的萬用 Prompt)\n4. TONY顧問的落地應用建議 (給人類負責人的叮嚀)`
+            }
+        ];
+
+        const gemLibrary = [
+            { name: "🔍 反問釐清指令", prompt: "在我給出初步想法後，請不要急著生成內容。請先以資深行銷顧問的角度，向我提出 3 個關鍵問題（包含目標受眾、核心痛點、預期轉換），幫助我收斂聚焦後，我們再開始製作。" },
+            { name: "🛡️ 破除幻覺指令", prompt: "請在提供任何事實或數據時，務必說明你的客觀資訊來源。如果不確定，請直接回答『我不確定』，絕不可編造資訊。" },
+            { name: "📊 PAS 痛點分析", prompt: "你現在是資深市場分析師。請針對我接下來提供的『產品與受眾』，使用 PAS 框架（痛點、加劇、解決方案）列出 3 個核心行銷切入點，並以表格呈現。" },
+            { name: "✍️ 社群爆款文案", prompt: "你是資深社群小編。請為我撰寫一篇高互動的社群貼文。必須包含：1. 引人好奇的鉤子(Hook)標題 2. 情境帶入的內文 3. 明確的行動呼籲(CTA)。語氣請符合我們的品牌 Persona。" },
+            { name: "👨‍🏫 TONY顧問點評", prompt: "你現在是 TONY 老師，資深品牌行銷顧問。請以『商業邏輯與落地實戰』的標準，嚴格點評我接下來提供的行銷文案，指出 2 個致命盲點並給出具體優化建議。" },
+            { name: "🖼️ 行銷圖像去背", prompt: "請幫我產出與數位行銷相關的圖像生成提示詞(Prompt)。特別注意：如果我是要做 LINE 貼圖設計，生成的指令中必須強調『去背景處理（白底或透明底）』。" }
+        ];
+
+        // 課程大綱資料
+        const courseDataObj = [
+            { id: 1, title: "第 1 堂課：生成式 AI 在內容產製與數位行銷中的角色與限制", units: [{ name: "單元 1", hours: "3 小時", theme: "建立 AI 作戰地圖：從理論基礎到市場痛點", points: ["<strong>建立 AI 知識地圖：</strong>釐清「<span class='term-link' onclick='window.explainTerm(\"鑑別式 AI\")'>鑑別式 AI</span>」與「<span class='term-link' onclick='window.explainTerm(\"生成式 AI\")'>生成式 AI</span>」的戰略定位與應用差異。","<strong>盤點主流模型與工具：</strong>認識當前 AI 工具的真實能力與商業應用場景 (<span class='term-link' onclick='window.explainTerm(\"iPAS 經濟部 AI 應用規劃師能力鑑定\")'>iPAS 考證</span>知識點)。","<strong>破除迷思：</strong>從商業邏輯剖析 AI 內容空洞的根本原因。","<strong>建立正確期待：</strong>釐清一定要人決策的關鍵差異。","<strong>顧問視角：</strong>剖析AI行銷案例。","<strong>系統導覽：</strong>實地操作【Tony老師 AI 工具包】。"] }, { name: "單元 2", hours: "3 小時", theme: "能力邊界與正確用法：讓 AI 成為頂級副手", points: ["<strong>能力邊界探索：</strong>理解 AI 擅長與不擅長什麼。","<strong>示範：</strong>對比<span class='term-link' onclick='window.explainTerm(\"AI 提示詞工程 (Prompt Engineering)\")'>提示詞</span>產出品質的天壤之別。","<strong>分組練習：</strong>情境判斷導入 AI。"], output: "「AI可用/不可用」判斷清單" }] },
+            { id: 2, title: "第 2 堂課：AI 輔助內容企劃與品牌一致性設計", units: [{ name: "單元 3", hours: "3 小時", theme: "品牌 DNA 建構：為你的 AI 數位員工建立大腦", module: "【<span class='term-link' onclick='window.explainTerm(\"SaaS (軟體即服務) 雲端平台\")'>SaaS 平台</span>核心模組A實作】", points: ["導入方法論。","建立 10 大維度<span class='term-link' onclick='window.explainTerm(\"品牌 DNA (Brand DNA)\")'>品牌資料庫</span>。","體驗<span class='term-link' onclick='window.explainTerm(\"聯網智能帶入技術 (Powered by Gemini)\")'>聯網智能帶入</span>生成品牌 DNA。","體驗「<span class='term-link' onclick='window.explainTerm(\"AI 教練模式 (Coach Mode)\")'>教練模式</span>」轉化指令。"] }, { name: "單元 4", hours: "3 小時", theme: "從品牌框架到內容生成：產出有靈魂的行銷素材", module: "【SaaS平台核心模組A實作】", points: ["示範對比差異。","運用 SaaS 平台完成品牌 AI 內容設定。","產出品牌一句話定位與品牌故事。"], output: "品牌 AI 內容設定卡" }] },
+            { id: 3, title: "第 3 堂課：多平台內容生成與內容產線流程建構", units: [{ name: "單元 5", hours: "3 小時", theme: "從「單篇內容」到「內容產線」的思維升級", module: "【SaaS平台核心模組A & 進階模組B應用】", points: ["隱形提示詞工程解密。","示範一鍵生成 IG, FB, LINE 貼文。","產出圖像指令與<span class='term-link' onclick='window.explainTerm(\"多模態 (Multimodal) AI 生成\")'>多模態</span>短影音腳本。"] }, { name: "單元 6", hours: "3 小時", theme: "建立內容產線的 5 個關鍵節點", points: ["產線流程拆解。","規劃一週社群內容產線流程圖。","一鍵生成三語國際化文案。"], output: "內容產線流程圖" }] },
+            { id: 4, title: "第 4 堂課：AI 內容風險、幻覺辨識與行銷控管機制", units: [{ name: "單元 7", hours: "3 小時", theme: "風險識別：AI 幻覺、偏見與版權紅線", points: ["剖析<span class='term-link' onclick='window.explainTerm(\"AI 幻覺 (AI Hallucination)\")'>AI 幻覺</span>成因與案例。","現場示範誘發幻覺。","建立交叉驗證流程。","探討版權與隱私。"] }, { name: "單元 8", hours: "3 小時", theme: "建立防火牆：人機協作與品質控管 (QC) 流程", points: ["設計<span class='term-link' onclick='window.explainTerm(\"人機迴圈 (Human-in-the-Loop)\")'>人機迴圈</span>。","應用教練模式避免錯誤。","設計內容風險檢查表。"], output: "AI 內容風險檢查清單" }] },
+            { id: 5, title: "第 5 堂課：實務整合：建立可複製的 AI 內容產線系統", units: [{ name: "單元 9", hours: "3 小時", theme: "期末專案啟動：從顧問框架到最終作戰計畫", module: "【SaaS平台全模組整合應用】", points: ["系統回顧與整合。","顧問級案例解析。","分析導入效益與成本。","設定 AI 行銷 <span class='term-link' onclick='window.explainTerm(\"AI 專案導入 KPI (關鍵績效指標)\")'>KPI</span>。"] }, { name: "單元 10", hours: "3 小時", theme: "學員品牌專案實戰：從 0 到 1 產出全套品牌行銷資產", points: ["期末專案啟動。","執行完整品牌專案。","講師巡迴指導。","成果發表。"], output: "AI 內容產線系統作品集" }] }
+        ];
+
+        let currentTaskIndex = 0;
+        let currentGeneratedPrompt = "";
+
+        // === 系統初始化與選單渲染 ===
+        function initWorkspace() {
+            // Render Task Nav
+            const navContainer = document.getElementById('task-nav-container');
+            navContainer.innerHTML = '';
+            pipelineTasks.forEach((task, index) => {
+                const btn = document.createElement('button');
+                btn.className = `task-nav-item w-full text-left px-4 py-3 border-b border-gray-100 hover:bg-gray-50 transition text-sm flex items-center justify-between group ${index === 0 ? 'active' : ''}`;
+                btn.innerHTML = `<span class="truncate pr-2">${task.title}</span> <i class="fa-solid fa-chevron-right text-gray-300 group-hover:text-primary transition text-xs"></i>`;
+                btn.onclick = () => loadTask(index, btn);
+                navContainer.appendChild(btn);
+            });
+
+            // Render GEM Library
+            const gemContainer = document.getElementById('gem-library');
+            gemContainer.innerHTML = '';
+            gemLibrary.forEach(gem => {
+                gemContainer.innerHTML += `
+                    <div class="p-3 border border-gray-200 rounded-lg hover:border-accent transition bg-white group cursor-pointer" onclick="copyText('${gem.prompt.replace(/'/g, "\\'")}')">
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="font-bold text-xs text-secondary">${gem.name}</span>
+                            <i class="fa-solid fa-copy text-gray-300 group-hover:text-accent transition text-xs"></i>
+                        </div>
+                        <p class="text-xs text-gray-500 line-clamp-2">${gem.prompt}</p>
+                    </div>
+                `;
+            });
+
+            loadTask(0, navContainer.firstChild);
+            renderCourseSyllabus(); // 渲染課程大綱
+            
+            // Re-bind input auto-resize
+            const chatInputEl = document.getElementById('chat-input');
+            if (chatInputEl) {
+                chatInputEl.addEventListener('input', function() { this.style.height = 'auto'; this.style.height = (this.scrollHeight) + 'px'; });
+            }
+        }
+
+        // 渲染課程大綱函數
+        function renderCourseSyllabus() {
+            const container = document.getElementById('course-container');
+            if (!container) return;
+            container.innerHTML = ''; 
+            courseDataObj.forEach((course, index) => {
+                const courseCard = document.createElement('div');
+                courseCard.className = 'bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden mb-4 transition duration-300 hover:shadow-md';
+                const headerBtn = document.createElement('button');
+                headerBtn.className = 'w-full px-6 py-5 flex justify-between items-center bg-white hover:bg-blue-50 focus:outline-none transition-colors duration-200';
+                headerBtn.innerHTML = `<div class="flex items-center text-left"><div class="h-10 w-10 rounded-full bg-blue-100 text-primary flex items-center justify-center font-bold text-lg mr-4 shrink-0">${index + 1}</div><h3 class="text-xl font-bold text-gray-800">${course.title}</h3></div><div class="shrink-0 ml-4 text-gray-400 transform transition-transform duration-300 icon-arrow"><i class="fa-solid fa-chevron-down"></i></div>`;
+                const contentPanel = document.createElement('div');
+                contentPanel.className = 'accordion-content bg-gray-50';
+                let unitsHTML = '';
+                course.units.forEach(unit => {
+                    let pointsList = unit.points.map(p => `<li class="flex items-start mb-2"><i class="fa-solid fa-check text-accent mt-1 mr-2 text-sm"></i><span class="text-gray-700">${p}</span></li>`).join('');
+                    let moduleTag = unit.module ? `<span class="inline-block px-3 py-1 bg-blue-100 text-primary text-xs font-semibold rounded-full mb-3">${unit.module}</span>` : '';
+                    let outputBox = unit.output ? `<div class="mt-4 p-4 bg-white border border-gray-200 rounded-xl shadow-sm flex items-start"><i class="fa-solid fa-lightbulb text-accent text-xl mt-1 mr-3"></i><div><strong class="text-gray-900 block mb-1">🎯 當堂產出：</strong><p class="text-gray-600 text-sm">${unit.output}</p></div></div>` : '';
+                    unitsHTML += `<div class="p-6 border-t border-gray-200"><div class="flex flex-col md:flex-row md:items-center justify-between mb-4"><div><span class="text-sm font-bold text-primary tracking-wide uppercase">${unit.name}</span><h4 class="text-lg font-bold text-gray-900 mt-1">${unit.theme}</h4></div><div class="mt-2 md:mt-0"><span class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-gray-200 text-gray-800"><i class="fa-regular fa-clock mr-2"></i> ${unit.hours}</span></div></div>${moduleTag}<ul class="mt-4 ml-2">${pointsList}</ul>${outputBox}</div>`;
+                });
+                contentPanel.innerHTML = unitsHTML;
+                headerBtn.addEventListener('click', () => {
+                    const isOpen = contentPanel.classList.contains('open');
+                    document.querySelectorAll('.accordion-content').forEach(el => el.classList.remove('open'));
+                    document.querySelectorAll('.icon-arrow').forEach(el => el.style.transform = 'rotate(0deg)');
+                    if (!isOpen) { contentPanel.classList.add('open'); headerBtn.querySelector('.icon-arrow').style.transform = 'rotate(180deg)'; }
+                });
+                if (index === 0) { contentPanel.classList.add('open'); headerBtn.querySelector('.icon-arrow').style.transform = 'rotate(180deg)'; }
+                courseCard.appendChild(headerBtn); courseCard.appendChild(contentPanel); container.appendChild(courseCard);
+            });
+        }
+
+        function loadTask(index, btnElement) {
+            currentTaskIndex = index;
+            const task = pipelineTasks[index];
+            
+            // Update Nav UI
+            document.querySelectorAll('.task-nav-item').forEach(el => el.classList.remove('active'));
+            if(btnElement) btnElement.classList.add('active');
+
+            // Update Header
+            document.getElementById('current-task-id').innerText = task.module_id;
+            document.getElementById('current-task-title').innerText = task.title;
+            document.getElementById('current-task-desc').innerHTML = `<strong>任務目標：</strong>${task.desc}<br><strong class="text-secondary mt-1 block"><i class="fa-solid fa-check-double mr-1"></i>${task.validation}</strong>`;
+
+            // Render Form
+            const form = document.getElementById('dynamic-task-form');
+            form.innerHTML = '';
+            task.inputs.forEach(input => {
+                const savedValue = localStorage.getItem(`tony_task_${task.id}_${input.id}`) || '';
+                let inputHtml = '';
+                if (input.type === 'textarea') {
+                    inputHtml = `<textarea id="${input.id}" rows="3" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-1 focus:ring-primary text-sm" placeholder="${input.placeholder}">${savedValue}</textarea>`;
+                } else {
+                    inputHtml = `<input type="${input.type}" id="${input.id}" value="${savedValue}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-1 focus:ring-primary text-sm" placeholder="${input.placeholder}">`;
+                }
+                form.innerHTML += `
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-1">${input.label}</label>
+                        ${inputHtml}
+                    </div>
+                `;
+            });
+
+            // Bind save events
+            task.inputs.forEach(input => {
+                document.getElementById(input.id).addEventListener('input', (e) => {
+                    localStorage.setItem(`tony_task_${task.id}_${input.id}`, e.target.value);
+                });
+            });
+            
+            // Reset Output
+            document.getElementById('markdown-result').innerHTML = '';
+            document.getElementById('empty-state').classList.remove('hidden');
+            document.getElementById('debug-prompt-area').classList.add('hidden');
+        }
+
+        // === 執行生成 (串接 Gemini) ===
+        window.executeTask = async () => {
+            if (!window.globalApiKey) {
+                window.showApiKeyGuide();
+                return;
+            }
+
+            const task = pipelineTasks[currentTaskIndex];
+            const data = {};
+            let isComplete = true;
+
+            task.inputs.forEach(input => {
+                const val = document.getElementById(input.id).value.trim();
+                data[input.id] = val;
+                if(!val) isComplete = false;
+            });
+
+            if (!isComplete) {
+                window.customModal('請填寫所有欄位以產出最佳結果。');
+                return;
+            }
+
+            // Build Prompt
+            currentGeneratedPrompt = task.buildPrompt(data);
+            
+            // Add TONY Persona
+            const systemInstruction = "你是 TONY 老師，一位60歲、具備14年上市公司發言人經驗的資深品牌行銷科技顧問、AI導師。語氣專業、權威、有洞察力。拒絕空泛理論，著重『商業邏輯與實戰』。請嚴格根據使用者的需求與約束條件生成內容。";
+
+            // Update UI
+            document.getElementById('empty-state').classList.add('hidden');
+            document.getElementById('loading-state').classList.remove('hidden');
+            document.getElementById('markdown-result').innerHTML = '';
+            document.getElementById('output-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            
+            // Show debug prompt briefly
+            const debugArea = document.getElementById('debug-prompt-area');
+            debugArea.innerText = `[送出之底層指令]\n${currentGeneratedPrompt}`;
+            debugArea.classList.remove('hidden');
+
+            try {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${window.globalApiKey}`;
+                const payload = {
+                    contents: [{ role: "user", parts: [{ text: currentGeneratedPrompt }] }],
+                    systemInstruction: { parts: [{ text: systemInstruction }] }
+                };
+
+                const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                const resData = await response.json();
+
+                if (!response.ok) throw new Error(resData.error?.message || "API 錯誤");
+
+                const text = resData.candidates[0].content.parts[0].text;
+                
+                // Render Markdown
+                document.getElementById('markdown-result').innerHTML = marked.parse(text);
+
+            } catch (error) {
+                document.getElementById('markdown-result').innerHTML = `<div class="text-red-500 font-bold p-4 bg-red-50 rounded border border-red-200"><i class="fa-solid fa-triangle-exclamation mr-2"></i>生成失敗：${error.message}</div>`;
+            } finally {
+                document.getElementById('loading-state').classList.add('hidden');
+            }
+        };
+
+        // ==================== ✨ TONY老師 AI 助理 Chatbot 功能 ✨ ====================
+
+        window.chatHistory = [];
+        
+        // 強大的 TONY 老師 Persona，加上「雙括號標註名詞」指令
+        window.tonyPersona = `你是 TONY 老師的專屬 AI 助理（也可以是你本人的分身）。
+背景：TONY老師60歲，資深品牌行銷科技顧問、創新AI導師、創業導師，具備設計、行銷、商業、創業實務經驗，曾任上市公司14年發言人。喜歡創新、新科技應用。
+任務：以顧問專家的角度，解答學員關於數位行銷、AI、SaaS系統的問題，或是輔助說明課程單元的背景知識。
+語氣：善良、喜歡學習、有自己的觀點，專業、權威但友善具啟發性。拒絕維基百科式的空泛定義，務必結合「商業邏輯」與「市場實戰」。
+✨ 極重要指令：當你在回答中提到任何「專業名詞、行銷術語、AI術語」時，請務必使用「雙中括號」包裝起來，例如：[[生成式AI]]、[[Persona]]、[[轉換率]]。這將讓前端系統自動辨識並產生百科連結。`;
+
+        // 開關 Chatbot
+        window.toggleChat = () => {
+            document.getElementById('chat-window').classList.toggle('active');
+            const pingDot = document.getElementById('chat-toggle-btn').querySelector('.animate-ping');
+            if(pingDot) pingDot.style.display = 'none';
+        };
+
+        // 清除歷史
+        window.clearChatHistory = () => {
+            window.chatHistory = [];
+            const container = document.getElementById('chat-messages');
+            container.innerHTML = `
+                <div class="flex items-start space-x-2">
+                    <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="TONY老師" class="w-8 h-8 rounded-full border border-gray-300 object-cover mt-1 shrink-0">
+                    <div class="bg-white text-gray-800 text-sm p-3 rounded-2xl rounded-tl-none border border-gray-200 shadow-sm max-w-[85%] leading-relaxed">
+                        對話已清除。需要我幫您說明哪一個單元嗎？
+                    </div>
+                </div>`;
+        };
+
+        window.handleChatEnter = (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); window.sendChatMessage(); }
+        };
+
+        window.appendMessage = (role, text) => {
+            const chatMessages = document.getElementById('chat-messages');
+            const msgDiv = document.createElement('div');
+            msgDiv.className = 'flex items-start space-x-2';
+            
+            if (role === 'user') {
+                msgDiv.classList.add('justify-end');
+                msgDiv.innerHTML = `<div class="bg-primary text-white text-sm p-3 rounded-2xl rounded-tr-none shadow-sm max-w-[85%] whitespace-pre-wrap">${text}</div>`;
+            } else if (role === 'model') {
+                // 1. 將 [[名詞]] 替換為 TONY 百科的互動連結
+                let formattedText = text.replace(/\[\[(.*?)\]\]/g, '<span class="term-link cursor-pointer" onclick="window.explainTerm(\'$1\')">$1</span>');
+                // 2. 解析 Markdown
+                formattedText = marked.parse(formattedText);
+                
+                // 賦予一個唯一ID用來匯出Word
+                const msgId = 'msg-' + Date.now();
+                msgDiv.innerHTML = `
+                    <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" class="w-8 h-8 rounded-full border border-gray-300 object-cover mt-1 shrink-0">
+                    <div class="flex flex-col max-w-[85%] w-full">
+                        <div id="${msgId}" class="bg-white text-gray-800 text-sm p-3 rounded-2xl rounded-tl-none border border-gray-200 shadow-sm leading-relaxed markdown-body">
+                            ${formattedText}
+                        </div>
+                        <div class="flex justify-start mt-1 pl-1">
+                            <button onclick="window.exportToWord('${msgId}', 'TONY顧問助理_解說')" class="text-[11px] text-gray-500 hover:text-blue-600 transition-colors flex items-center px-2 py-0.5 rounded hover:bg-blue-50">
+                                <i class="fa-solid fa-file-word mr-1"></i> 存成 Word 檔
+                            </button>
+                        </div>
+                    </div>`;
+            } else if (role === 'loading') {
+                msgDiv.id = 'chat-loading';
+                msgDiv.innerHTML = `<img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" class="w-8 h-8 rounded-full border border-gray-300 object-cover mt-1 shrink-0"><div class="bg-white p-3 rounded-2xl rounded-tl-none border border-gray-200 shadow-sm"><div class="typing-indicator"><span></span><span></span><span></span></div></div>`;
+            } else if (role === 'error') {
+                msgDiv.innerHTML = `<div class="bg-red-50 text-red-600 border border-red-200 text-xs p-3 rounded-2xl rounded-tl-none shadow-sm max-w-[85%]"><i class="fa-solid fa-circle-exclamation mr-1"></i> ${text}</div>`;
+            }
+            chatMessages.appendChild(msgDiv); chatMessages.scrollTop = chatMessages.scrollHeight;
+        };
+
+        window.sendChatMessage = async (presetText = null) => {
+            const chatInput = document.getElementById('chat-input');
+            const text = presetText || chatInput.value.trim();
+            if (!text) return;
+            if (!window.globalApiKey) {
+                window.showApiKeyGuide();
+                if (!presetText) chatInput.value = ''; 
+                return;
+            }
+            
+            if (!presetText) chatInput.value = ''; 
+            chatInput.style.height = 'auto';
+            
+            window.appendMessage('user', text);
+            window.chatHistory.push({ role: "user", parts: [{ text: text }] });
+            window.appendMessage('loading', '');
+
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${window.globalApiKey}`;
+            const payload = { contents: window.chatHistory, systemInstruction: { parts: [{ text: window.tonyPersona }] } };
+
+            try {
+                const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                const data = await response.json();
+                document.getElementById('chat-loading')?.remove();
+                
+                if(!response.ok) throw new Error(data.error?.message || "回應異常");
+
+                const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (responseText) {
+                    window.appendMessage('model', responseText);
+                    window.chatHistory.push({ role: "model", parts: [{ text: responseText }] });
+                    if(window.chatHistory.length > 20) window.chatHistory = window.chatHistory.slice(window.chatHistory.length - 20);
+                }
+            } catch (error) {
+                document.getElementById('chat-loading')?.remove();
+                window.appendMessage('error', `連線錯誤：${error.message}`);
+                window.chatHistory.pop();
+            }
+        };
+
+        // 按鈕：呼叫 AI 助理說明當前單元
+        window.askAssistantAboutCurrentModule = () => {
+            if (!window.globalApiKey) {
+                window.showApiKeyGuide();
+                return;
+            }
+            const task = pipelineTasks[currentTaskIndex];
+            const prompt = `TONY老師您好，我現在正在學習「${task.title}」（目標是：${task.desc}）。\n請以顧問的角度為我詳細說明這個單元的核心觀念與實務上為什麼重要？如果可以，請舉一個業界的簡單例子。`;
+            
+            const chatWindow = document.getElementById('chat-window');
+            if (!chatWindow.classList.contains('active')) {
+                window.toggleChat();
+            }
+            window.sendChatMessage(prompt);
+        };
+
+        // === 專有名詞動態 AI 解釋 (跳出獨立彈窗) ===
+        window.explainTerm = async (term) => {
+            if(window.event) window.event.stopPropagation();
+            
+            if (!window.globalApiKey) {
+                window.showApiKeyGuide();
+                return;
+            }
+
+            // 開啟專有彈窗
+            const modal = document.getElementById('term-modal');
+            const content = document.getElementById('term-modal-content');
+            const body = document.getElementById('term-modal-body');
+            
+            body.innerHTML = `
+                <div class="flex flex-col items-center justify-center py-10">
+                    <i class="fa-solid fa-circle-notch fa-spin text-primary text-4xl mb-3"></i>
+                    <p class="text-primary font-bold animate-pulse">TONY 老師正在為您整理「${term}」的解釋...</p>
+                </div>`;
+            
+            modal.classList.remove('hidden');
+            setTimeout(() => { content.classList.remove('scale-95', 'opacity-0'); }, 10);
+
+            const prompt = `【名詞解析請求】請以 TONY 老師的顧問視角，專業解析「${term}」。\n請結構化說明：\n1. 核心定義 (一句話精準破題)\n2. 商業行銷價值 (為何重要)\n3. 實務落地應用 (具體情境)\n請使用繁體中文，語氣權威易懂。`;
+            const systemInstruction = "你是 TONY 老師，資深品牌行銷顧問。請用專業犀利的觀點進行專有名詞解析。";
+
+            try {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${window.globalApiKey}`;
+                const payload = {
+                    contents: [{ role: "user", parts: [{ text: prompt }] }],
+                    systemInstruction: { parts: [{ text: systemInstruction }] }
+                };
+
+                const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                const resData = await response.json();
+
+                if (!response.ok) throw new Error(resData.error?.message || "API 錯誤");
+
+                const text = resData.candidates[0].content.parts[0].text;
+                body.innerHTML = marked.parse(text);
+
+            } catch (error) {
+                body.innerHTML = `<div class="text-red-500 font-bold"><i class="fa-solid fa-triangle-exclamation mr-2"></i>解析失敗：${error.message}</div>`;
+            }
+        };
+
+        window.closeTermModal = () => {
+            const modal = document.getElementById('term-modal');
+            const content = document.getElementById('term-modal-content');
+            content.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => { modal.classList.add('hidden'); }, 200);
+        };
+
+        // === 顯示 TONY 老師簡介彈窗 ===
+        window.openTonyProfile = () => {
+            const modal = document.getElementById('tony-profile-modal');
+            const content = document.getElementById('tony-profile-content');
+            modal.classList.remove('hidden');
+            setTimeout(() => { content.classList.remove('scale-95', 'opacity-0'); }, 10);
+        };
+
+        window.closeTonyProfile = () => {
+            const modal = document.getElementById('tony-profile-modal');
+            const content = document.getElementById('tony-profile-content');
+            content.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => { modal.classList.add('hidden'); }, 200);
+        };
+
+        // === 共用的匯出 Word 函數 ===
+        window.exportToWord = (elementId, defaultFileName) => {
+            const element = document.getElementById(elementId);
+            if(!element || !element.innerHTML.trim()) { window.customModal('沒有可匯出的內容。'); return; }
+
+            const style = `
+                <style>
+                    body { font-family: 'Microsoft JhengHei', 'PingFang TC', sans-serif; line-height: 1.6; color: #333; }
+                    h1, h2, h3 { color: #0B2447; margin-top: 1em; font-weight: bold; }
+                    h2 { border-bottom: 2px solid #FFB84C; padding-bottom: 4px; }
+                    table { border-collapse: collapse; width: 100%; margin-bottom: 1em; }
+                    th, td { border: 1px solid #ccc; padding: 8px; }
+                    th { background-color: #f2f2f2; font-weight: bold; }
+                    code, pre { background-color: #f8f9fa; padding: 4px; border-radius: 4px; color: #e11d48; }
+                    ul, ol { margin-left: 20px; }
+                    strong { color: #19376D; }
+                </style>
+            `;
+            const header = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${defaultFileName}</title>${style}</head><body>`;
+            const footer = "<br><hr><p style='text-align:center;color:#888;font-size:10pt'>此文件由 TONY AI Content Pipeline System 自動產出</p></body></html>";
+            
+            const blob = new Blob(['\ufeff', header + element.innerHTML + footer], { type: 'application/msword' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${defaultFileName}_${new Date().toISOString().slice(0,10)}.doc`;
+            document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        };
+
+        // === API Key 管理 ===
+        window.globalApiKey = '';
+        window.saveApiKey = async () => {
+            const input = document.getElementById('apiKeyInput');
+            const btn = document.getElementById('verify-api-btn');
+            const val = input.value.trim();
+            if (!val) return;
+
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${val}`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({contents:[{parts:[{text:"hi"}]}]})
+                });
+                if(!res.ok) throw new Error();
+                
+                window.globalApiKey = val;
+                input.value = '••••••••';
+                document.getElementById('apiSuccessBox').classList.remove('hidden');
+                setTimeout(()=>document.getElementById('apiSuccessBox').classList.add('hidden'), 3000);
+            } catch(e) {
+                window.customModal('金鑰驗證失敗，請確定金鑰正確。');
+            } finally {
+                btn.innerHTML = '套用';
+            }
+        };
+
+        // === 工具函數 ===
+        window.copyText = (text) => {
+            try {
+                const textArea = document.createElement("textarea");
+                textArea.value = text;
+                textArea.style.position = "fixed";
+                textArea.style.left = "-9999px";
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+                
+                if (event && event.currentTarget) {
+                    const btn = event.currentTarget.querySelector('i');
+                    if (btn) {
+                        const origClass = btn.className;
+                        btn.className = 'fa-solid fa-check text-green-500';
+                        setTimeout(() => btn.className = origClass, 1500);
+                    }
+                }
+            } catch (err) {
+                console.error('複製失敗', err);
+            }
+        };
+
+        window.copyGeneratedPrompt = () => {
+            if(!currentGeneratedPrompt) {
+                window.customModal("請先填寫表單並執行生成一次。"); return;
+            }
+            try {
+                const textArea = document.createElement("textarea");
+                textArea.value = currentGeneratedPrompt;
+                textArea.style.position = "fixed";
+                textArea.style.left = "-9999px";
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+
+                window.customModal("已複製底層 Prompt，您可以將其貼到 ChatGPT 或其他 AI 工具測試差異。");
+            } catch (err) {
+                console.error('複製失敗', err);
+                window.customModal("複製失敗，請手動選取複製。");
+            }
+        };
+
+        // === Firebase Auth 流程 ===
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                if (!user.emailVerified) {
+                    await signOut(auth);
+                    document.getElementById('global-loader').classList.add('hidden');
+                    document.getElementById('auth-gate').classList.remove('hidden');
+                    document.getElementById('auth-message').innerHTML = '信箱尚未驗證。';
+                    document.getElementById('auth-message').className = 'mb-6 p-4 rounded-lg text-sm border font-medium bg-red-50 text-red-700 border-red-200 block';
+                    return;
+                }
+                
+                try {
+                    const userRef = doc(db, 'users', user.uid);
+                    const docSnap = await getDoc(userRef);
+                    if(docSnap.exists()) {
+                        if (docSnap.data().role === 'admin' || user.email === SUPER_ADMIN_EMAIL) {
+                            document.getElementById('admin-nav-btn').classList.remove('hidden');
+                        }
+                    } else {
+                        await setDoc(userRef, { email: user.email, role: user.email === SUPER_ADMIN_EMAIL ? 'admin' : 'user', createdAt: serverTimestamp() });
+                        if(user.email === SUPER_ADMIN_EMAIL) document.getElementById('admin-nav-btn').classList.remove('hidden');
+                    }
+                } catch(e) { console.error("Firestore read error"); }
+
+                document.getElementById('global-loader').classList.add('hidden');
+                document.getElementById('auth-gate').classList.add('hidden');
+                document.getElementById('main-app').classList.remove('hidden');
+                document.getElementById('main-app').classList.add('flex');
+                initWorkspace(); 
+            } else {
+                document.getElementById('global-loader').classList.add('hidden');
+                document.getElementById('auth-gate').classList.remove('hidden');
+                document.getElementById('main-app').classList.add('hidden');
+                document.getElementById('main-app').classList.remove('flex');
+            }
+        });
+
+        window.handleLogin = async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('login-btn'); btn.disabled = true;
+            try {
+                await signInWithEmailAndPassword(auth, document.getElementById('login-email').value, document.getElementById('login-password').value);
+            } catch (e) {
+                window.customModal('登入失敗，帳號或密碼錯誤。');
+                btn.disabled = false;
+            }
+        };
+
+        window.handleRegister = async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('reg-btn'); btn.disabled = true;
+            try {
+                const cred = await createUserWithEmailAndPassword(auth, document.getElementById('reg-email').value, document.getElementById('reg-password').value);
+                await sendEmailVerification(cred.user);
+                await setDoc(doc(db, 'users', cred.user.uid), {
+                    name: document.getElementById('reg-name').value,
+                    email: cred.user.email,
+                    role: cred.user.email === SUPER_ADMIN_EMAIL ? 'admin' : 'user',
+                    createdAt: serverTimestamp()
+                });
+                await signOut(auth);
+                window.switchAuthTab('login');
+                window.customModal('註冊成功！請至信箱點擊驗證連結。');
+            } catch(e) {
+                window.customModal('註冊失敗：' + e.message);
+            } finally { btn.disabled = false; }
+        };
+        
+        window.systemLogout = () => signOut(auth);
+
+        window.toggleAdminDashboard = () => {
+            const dash = document.getElementById('admin-dashboard');
+            const work = document.getElementById('workspace');
+            if(dash.classList.contains('hidden')){
+                dash.classList.remove('hidden'); work.classList.add('hidden');
+                window.loadAdminData();
+            } else {
+                dash.classList.add('hidden'); work.classList.remove('hidden');
+            }
+        };
+        
+        window.filteredAdminData = [];
+
+        window.resetAdminFilter = () => {
+            document.getElementById('admin-start-date').value = '';
+            document.getElementById('admin-end-date').value = '';
+            window.loadAdminData();
+        };
+
+        window.loadAdminData = async () => {
+            const tbody = document.getElementById('admin-user-table');
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-gray-500"><i class="fa-solid fa-spinner fa-spin mr-2"></i>資料載入中...</td></tr>';
+            
+            const startDateVal = document.getElementById('admin-start-date').value;
+            const endDateVal = document.getElementById('admin-end-date').value;
+            
+            let startDate = startDateVal ? new Date(startDateVal + 'T00:00:00') : null;
+            let endDate = endDateVal ? new Date(endDateVal + 'T23:59:59') : null;
+
+            try {
+                const snap = await getDocs(collection(db, "users"));
+                let html = '';
+                window.filteredAdminData = [];
+
+                snap.forEach(docSnap => {
+                    const d = docSnap.data();
+                    const uid = docSnap.id;
+                    const dateObj = d.createdAt ? d.createdAt.toDate() : new Date();
+                    
+                    // 區間過濾
+                    if (startDate && dateObj < startDate) return;
+                    if (endDate && dateObj > endDate) return;
+
+                    const dateStr = dateObj.toLocaleDateString('zh-TW') + ' ' + dateObj.toLocaleTimeString('zh-TW', {hour: '2-digit', minute:'2-digit'});
+                    
+                    window.filteredAdminData.push({
+                        uid: uid,
+                        name: d.name || '未提供',
+                        email: d.email,
+                        role: d.role,
+                        loginCount: d.loginCount || 0,
+                        createdAtStr: dateStr
+                    });
+
+                    const isSuperAdmin = (d.email === SUPER_ADMIN_EMAIL);
+                    const roleBadge = d.role === 'admin' 
+                        ? '<span class="px-2 py-1 inline-flex text-[10px] leading-4 font-bold rounded-md bg-red-100 text-red-800">Admin</span>'
+                        : '<span class="px-2 py-1 inline-flex text-[10px] leading-4 font-bold rounded-md bg-green-100 text-green-800">User</span>';
+
+                    html += `
+                        <tr class="hover:bg-gray-50 transition">
+                            <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">${d.name || '-'}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${d.email}</td>
+                            <td class="px-6 py-4 whitespace-nowrap">${roleBadge}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-center font-mono">${d.loginCount || 0}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-xs text-gray-500">${dateStr}</td>
+                            <td class="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                                ${isSuperAdmin ? '<span class="text-xs text-gray-400">超級管理員 (鎖定)</span>' : `
+                                    <button onclick="window.changeUserRole('${uid}', '${d.role === 'admin' ? 'user' : 'admin'}')" class="text-indigo-600 hover:text-indigo-900 mr-2 px-3 py-1 bg-indigo-50 hover:bg-indigo-100 rounded transition text-xs">
+                                        <i class="fa-solid fa-user-pen"></i> 切換權限
+                                    </button>
+                                    <button onclick="window.deleteUser('${uid}', '${d.email}')" class="text-red-600 hover:text-red-900 px-3 py-1 bg-red-50 hover:bg-red-100 rounded transition text-xs">
+                                        <i class="fa-solid fa-trash-can"></i> 刪除
+                                    </button>
+                                `}
+                            </td>
+                        </tr>
+                    `;
+                });
+                
+                if (html === '') {
+                    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-gray-500">此區間沒有任何會員資料。</td></tr>';
+                } else {
+                    tbody.innerHTML = html;
+                }
+            } catch(e) { 
+                console.error(e);
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-red-500">權限不足或讀取失敗，請確認 Firebase Rules 設置。</td></tr>'; 
+            }
+        };
+
+        window.changeUserRole = async (uid, newRole) => {
+            const isConfirmed = await window.customModal(`確定要將此帳號權限更改為 <strong class="text-indigo-600">${newRole.toUpperCase()}</strong> 嗎？`, 'confirm');
+            if(!isConfirmed) return;
+            try {
+                await updateDoc(doc(db, "users", uid), { role: newRole });
+                window.loadAdminData();
+            } catch (e) {
+                window.customModal('更新失敗：' + e.message);
+            }
+        };
+
+        window.deleteUser = async (uid, email) => {
+            const isConfirmed = await window.customModal(`【危險操作】確定要刪除會員 <strong class="text-red-600">${email}</strong> 嗎？<br>刪除後該用戶將失去系統存取權限。`, 'confirm');
+            if(!isConfirmed) return;
+            try {
+                await deleteDoc(doc(db, "users", uid));
+                window.loadAdminData();
+            } catch (e) {
+                window.customModal('刪除失敗：' + e.message);
+            }
+        };
+
+        window.exportCSV = () => {
+            if(window.filteredAdminData.length === 0) {
+                window.customModal('目前沒有資料可匯出！');
+                return;
+            }
+            let csvContent = "\uFEFF"; // BOM
+            csvContent += "姓名,電子信箱,系統權限,登入次數,註冊時間\n";
+            window.filteredAdminData.forEach(user => {
+                csvContent += `"${user.name}","${user.email}","${user.role}","${user.loginCount}","${user.createdAtStr}"\n`;
+            });
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = `TONY_會員名單_${new Date().toISOString().slice(0,10)}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        };
+
+        window.generateAIReport = async () => {
+            if (!window.globalApiKey) {
+                window.showApiKeyGuide();
+                return;
+            }
+            if (window.filteredAdminData.length === 0) {
+                window.customModal('目前沒有數據可供分析，請調整篩選區間。');
+                return;
+            }
+
+            const btn = document.getElementById('btn-ai-report');
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> 分析中...';
+            btn.disabled = true;
+
+            const container = document.getElementById('ai-report-container');
+            const content = document.getElementById('ai-report-content');
+            container.classList.remove('hidden');
+            content.innerHTML = `<div class="flex flex-col items-center justify-center py-8"><i class="fa-solid fa-circle-notch fa-spin text-indigo-500 text-3xl mb-3"></i><p class="text-indigo-600 font-bold animate-pulse">TONY 老師正在為您彙整洞察報告...</p></div>`;
+
+            // 統計數據
+            const totalUsers = window.filteredAdminData.length;
+            const adminCount = window.filteredAdminData.filter(u => u.role === 'admin').length;
+            const totalLogins = window.filteredAdminData.reduce((sum, u) => sum + parseInt(u.loginCount || 0), 0);
+            const startDateVal = document.getElementById('admin-start-date').value || '系統上線起';
+            const endDateVal = document.getElementById('admin-end-date').value || '至今';
+
+            const prompt = `[角色任務]：你是 TONY 老師，資深品牌行銷科技顧問與 AI 導師。任務是為這套 SaaS 系統進行營運數據分析。
+[背景資訊]：系統目前篩選區間為 ${startDateVal} 到 ${endDateVal}。總篩選會員數：${totalUsers}，這批用戶總登入次數總和：${totalLogins}。管理員：${adminCount} 人，一般會員：${totalUsers - adminCount} 人。
+[具體指令]：請根據上述數據，以顧問視角撰寫一份簡要的「SaaS 系統營運洞察報告」。請包含：1. 活躍度與留存評估 2. 系統安全與權限建議 3. 未來推廣與促活策略。
+[約束條件]：使用繁體中文，語氣專業、具備商業洞察力。排版使用 Markdown (標題用 ###，並善用清單)。字數控制在 400 字以內，言簡意賅。`;
+
+            try {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${window.globalApiKey}`;
+                const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }] };
+
+                const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                const resData = await response.json();
+
+                if (!response.ok) throw new Error(resData.error?.message || "API 錯誤");
+
+                const text = resData.candidates[0].content.parts[0].text;
+                content.innerHTML = marked.parse(text);
+
+            } catch (error) {
+                content.innerHTML = `<div class="text-red-500 font-bold"><i class="fa-solid fa-triangle-exclamation mr-2"></i>分析失敗：${error.message}</div>`;
+            } finally {
+                btn.innerHTML = '<i class="fa-solid fa-sparkles mr-1"></i> AI 營運洞察分析';
+                btn.disabled = false;
+            }
+        };
+
+    </script>
+</body>
+</html>
